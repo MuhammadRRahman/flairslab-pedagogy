@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Potential Flow Simulator</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Times New Roman',Times,serif;background:#0f0f14;color:#d8d0c0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  #top{background:#16161f;border-bottom:1px solid #2a2a3a;padding:6px 14px;display:flex;align-items:center;gap:14px;flex-shrink:0}
+  #top h1{font-size:1.05rem;font-weight:normal;letter-spacing:.04em;color:#c8b88a}
+  #top .sep{color:#3a3a4a}
+  #top label{font-size:.8rem;display:flex;align-items:center;gap:5px;color:#a09880;cursor:pointer}
+  #top input[type=checkbox]{accent-color:#5588cc;cursor:pointer}
+  #main{display:flex;flex:1;overflow:hidden}
+  #canvas-wrap{flex:1;position:relative;overflow:hidden;background:#0a0a10}
+  canvas{display:block;width:100%;height:100%}
+  #cursor-info{position:absolute;bottom:8px;left:10px;font-size:.72rem;color:#5a5a7a;pointer-events:none}
+  #add-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(20,20,35,.88);border:1px solid #3a3a5a;border-radius:4px;padding:5px 14px;font-size:.8rem;color:#8899cc;pointer-events:none;display:none}
+  #legend{position:absolute;top:10px;left:10px;background:rgba(10,10,18,.82);border:1px solid #2a2a3a;border-radius:4px;padding:7px 11px;font-size:.75rem;line-height:1.6;display:none}
+  #legend .li{display:flex;align-items:center;gap:7px}
+  #legend .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+
+  #sidebar{width:310px;background:#13131c;border-left:1px solid #2a2a3a;display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
+  #sb-title{padding:9px 13px;font-size:.88rem;color:#c8b88a;border-bottom:1px solid #2a2a3a;letter-spacing:.04em}
+  #sb-scroll{flex:1;overflow-y:auto;padding:0 0 10px}
+  #sb-scroll::-webkit-scrollbar{width:5px}
+  #sb-scroll::-webkit-scrollbar-track{background:#0f0f18}
+  #sb-scroll::-webkit-scrollbar-thumb{background:#2a2a3a;border-radius:3px}
+
+  .sb-section{padding:9px 13px;border-bottom:1px solid #1e1e2a}
+  .sb-section h3{font-size:.78rem;color:#7a7a9a;font-weight:normal;margin-bottom:7px;text-transform:uppercase;letter-spacing:.06em}
+
+  .flow-btn{display:flex;align-items:center;gap:9px;width:100%;background:#1a1a26;border:1px solid #2a2a3a;color:#b0a890;font-family:inherit;font-size:.82rem;padding:7px 11px;border-radius:4px;cursor:pointer;margin-bottom:5px;text-align:left;transition:background .15s,border-color .15s}
+  .flow-btn:hover{background:#22223a;border-color:#4455aa}
+  .flow-btn.active{background:#1a2240;border-color:#5588cc;color:#88aadd}
+  .flow-btn .ficon{font-size:1.1rem;width:20px;text-align:center}
+
+  .el-card{background:#181824;border:1px solid #282838;border-radius:4px;margin:7px 0;padding:8px 10px}
+  .el-card.selected{border-color:#5588cc;background:#1a2030}
+  .el-header{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+  .el-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+  .el-name{font-size:.8rem;flex:1;color:#a0a0c0}
+  .el-del{background:none;border:none;color:#663333;font-size:.9rem;cursor:pointer;padding:0 3px;line-height:1}
+  .el-del:hover{color:#cc4444}
+  .param-row{display:flex;align-items:center;gap:5px;margin:3px 0}
+  .param-row label{font-size:.74rem;color:#7a7a9a;width:38px;text-align:right;flex-shrink:0}
+  .param-row input{flex:1;background:#0f0f18;border:1px solid #2a2a3a;color:#c0baa8;font-family:inherit;font-size:.76rem;padding:2px 5px;border-radius:3px;width:0}
+  .param-row input:focus{outline:none;border-color:#4466aa}
+  .param-row .unit{font-size:.7rem;color:#5a5a7a;width:28px}
+
+  #eq-panel{padding:10px 13px;border-top:1px solid #2a2a3a;background:#0f0f18;flex-shrink:0;max-height:200px;overflow-y:auto}
+  #eq-panel::-webkit-scrollbar{width:4px}
+  #eq-panel::-webkit-scrollbar-thumb{background:#2a2a3a}
+  #eq-panel h3{font-size:.77rem;color:#7a7a9a;margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em}
+  #eq-psi,#eq-phi{font-size:.78rem;color:#c0b898;line-height:1.65;word-break:break-word}
+  #eq-psi{color:#55a0d8}
+  #eq-phi{color:#cc9944;margin-top:6px}
+  .eql{font-weight:bold;font-style:italic}
+  .eqi{font-style:normal;color:#8a8a9a}
+
+  .no-els{color:#4a4a6a;font-size:.78rem;font-style:italic;padding:4px 0}
+</style>
+</head>
+<body>
+
+<div id="top">
+  <h1>Potential Flow Simulator</h1>
+  <span class="sep">|</span>
+  <label><input type="checkbox" id="chk-stream" checked> Streamlines</label>
+  <label><input type="checkbox" id="chk-equip"> Equipotentials</label>
+  <label><input type="checkbox" id="chk-vel"> Velocity Vectors</label>
+  <label><input type="checkbox" id="chk-grid"> Grid</label>
+</div>
+
+<div id="main">
+  <div id="canvas-wrap">
+    <canvas id="cv"></canvas>
+    <div id="add-hint">Click on canvas to place — ESC to cancel</div>
+    <div id="cursor-info"></div>
+    <div id="legend">
+      <div class="li"><div class="dot" style="background:#37a0dc"></div> Streamlines (ψ = const)</div>
+      <div class="li"><div class="dot" style="background:#dc8c37"></div> Equipotentials (φ = const)</div>
+      <div class="li"><div class="dot" style="background:#88cc55"></div> Source</div>
+      <div class="li"><div class="dot" style="background:#cc4444"></div> Sink</div>
+      <div class="li"><div class="dot" style="background:#aa66cc"></div> Vortex</div>
+      <div class="li"><div class="dot" style="background:#88aadd"></div> Uniform Flow</div>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <div id="sb-title">Elementary Flows</div>
+    <div id="sb-scroll">
+      <div class="sb-section">
+        <h3>Add Flow Element</h3>
+        <button class="flow-btn" data-type="uniform" onclick="setMode('uniform')">
+          <span class="ficon">➜</span> Uniform Flow
+        </button>
+        <button class="flow-btn" data-type="source" onclick="setMode('source')">
+          <span class="ficon">⊕</span> Source
+        </button>
+        <button class="flow-btn" data-type="sink" onclick="setMode('sink')">
+          <span class="ficon">⊖</span> Sink
+        </button>
+        <button class="flow-btn" data-type="vortex" onclick="setMode('vortex')">
+          <span class="ficon">↺</span> Vortex
+        </button>
+      </div>
+      <div class="sb-section">
+        <h3>Flow Elements</h3>
+        <div id="el-list"><p class="no-els">No elements added yet.</p></div>
+      </div>
+    </div>
+    <div id="eq-panel">
+      <h3>Superposition Equations</h3>
+      <div id="eq-psi"></div>
+      <div id="eq-phi"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+const S = {els:[], nid:1, mode:null, drag:null, dirty:true, selId:null};
+const V = {xmin:-8, xmax:8, ymin:-5, ymax:5};
+const GNX = 220, GNY = 140;
+
+let psiGrid = new Float32Array(GNX * GNY);
+let phiGrid = new Float32Array(GNX * GNY);
+
+// ─── Canvas setup ─────────────────────────────────────────────────────────────
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const wrap = document.getElementById('canvas-wrap');
+
+function resizeCanvas() {
+  cv.width = wrap.clientWidth;
+  cv.height = wrap.clientHeight;
+  S.dirty = true;
+  render();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ─── Coord transforms ─────────────────────────────────────────────────────────
+const d2c = (x,y) => [
+  (x-V.xmin)/(V.xmax-V.xmin)*cv.width,
+  cv.height - (y-V.ymin)/(V.ymax-V.ymin)*cv.height
+];
+const c2d = (px,py) => [
+  V.xmin + px/cv.width*(V.xmax-V.xmin),
+  V.ymin + (cv.height-py)/cv.height*(V.ymax-V.ymin)
+];
+
+// ─── Physics ──────────────────────────────────────────────────────────────────
+function PSI(x,y) {
+  let v = 0;
+  for (const e of S.els) {
+    if (e.type === 'uniform') {
+      const t = e.theta * Math.PI / 180;
+      v += e.U * (y * Math.cos(t) - x * Math.sin(t));
+      continue;
+    }
+    const dx = x - e.x, dy = y - e.y, r2 = dx*dx + dy*dy;
+    if (r2 < 1e-9) continue;
+    if (e.type === 'source') v +=  e.q / (2*Math.PI) * Math.atan2(dy, dx);
+    if (e.type === 'sink')   v -=  e.q / (2*Math.PI) * Math.atan2(dy, dx);
+    if (e.type === 'vortex') v -= e.gamma / (2*Math.PI) * 0.5 * Math.log(r2);
+  }
+  return v;
+}
+
+function PHI(x,y) {
+  let v = 0;
+  for (const e of S.els) {
+    if (e.type === 'uniform') {
+      const t = e.theta * Math.PI / 180;
+      v += e.U * (x * Math.cos(t) + y * Math.sin(t));
+      continue;
+    }
+    const dx = x - e.x, dy = y - e.y, r2 = dx*dx + dy*dy;
+    if (r2 < 1e-9) continue;
+    if (e.type === 'source') v +=  e.q / (2*Math.PI) * 0.5 * Math.log(r2);
+    if (e.type === 'sink')   v -=  e.q / (2*Math.PI) * 0.5 * Math.log(r2);
+    if (e.type === 'vortex') v += e.gamma / (2*Math.PI) * Math.atan2(dy, dx);
+  }
+  return v;
+}
+
+function VEL(x,y) {
+  let u = 0, w = 0;
+  for (const e of S.els) {
+    if (e.type === 'uniform') {
+      const t = e.theta * Math.PI / 180;
+      u += e.U * Math.cos(t);
+      w += e.U * Math.sin(t);
+      continue;
+    }
+    const dx = x - e.x, dy = y - e.y, r2 = dx*dx + dy*dy;
+    if (r2 < 1e-8) continue;
+    if (e.type === 'source') { u +=  e.q/(2*Math.PI)*dx/r2; w +=  e.q/(2*Math.PI)*dy/r2; }
+    if (e.type === 'sink')   { u -=  e.q/(2*Math.PI)*dx/r2; w -=  e.q/(2*Math.PI)*dy/r2; }
+    if (e.type === 'vortex') { u -= e.gamma/(2*Math.PI)*dy/r2; w += e.gamma/(2*Math.PI)*dx/r2; }
+  }
+  return [u, w];
+}
+
+// ─── Grid computation ─────────────────────────────────────────────────────────
+function computeGrids() {
+  const dx = (V.xmax - V.xmin) / (GNX - 1);
+  const dy = (V.ymax - V.ymin) / (GNY - 1);
+  for (let j = 0; j < GNY; j++) {
+    const y = V.ymin + j * dy;
+    for (let i = 0; i < GNX; i++) {
+      const x = V.xmin + i * dx;
+      const p = PSI(x,y), h = PHI(x,y);
+      psiGrid[j*GNX+i] = isFinite(p) ? p : NaN;
+      phiGrid[j*GNX+i] = isFinite(h) ? h : NaN;
+    }
+  }
+}
+
+// ─── Percentile utility ───────────────────────────────────────────────────────
+function percentile(arr, p) {
+  const finite = Array.from(arr).filter(isFinite).sort((a,b)=>a-b);
+  if (!finite.length) return 0;
+  const idx = Math.floor(p / 100 * (finite.length - 1));
+  return finite[idx];
+}
+
+function contourLevels(arr, n) {
+  const lo = percentile(arr, 3), hi = percentile(arr, 97);
+  if (lo >= hi) return [];
+  const levels = [];
+  for (let i = 0; i <= n; i++) levels.push(lo + (hi-lo)*i/n);
+  return levels;
+}
+
+// ─── Marching squares ─────────────────────────────────────────────────────────
+// Corner bits: SW=1, SE=2, NE=4, NW=8
+// Edge indices: S=0, E=1, N=2, W=3
+const MST = [
+  [],          // 0
+  [[3,0]],     // 1  SW
+  [[0,1]],     // 2  SE
+  [[3,1]],     // 3  SW+SE
+  [[1,2]],     // 4  NE
+  [[3,0],[1,2]],// 5  SW+NE (saddle)
+  [[0,2]],     // 6  SE+NE
+  [[3,2]],     // 7  SW+SE+NE
+  [[2,3]],     // 8  NW
+  [[2,0]],     // 9  SW+NW
+  [[0,1],[2,3]],// 10 SE+NW (saddle)
+  [[2,1]],     // 11 SW+SE+NW
+  [[1,3]],     // 12 NE+NW
+  [[1,0]],     // 13 SW+NE+NW
+  [[0,3]],     // 14 SE+NE+NW
+  []           // 15
+];
+
+function lerp(a, b, t) { return a + (b-a)*t; }
+
+function safeFrac(va, vb, thr) {
+  const d = vb - va;
+  if (Math.abs(d) < 1e-14) return 0.5;
+  return Math.max(0, Math.min(1, (thr - va) / d));
+}
+
+function march(g, nx, ny, thr) {
+  const dxD = (V.xmax - V.xmin) / (nx - 1);
+  const dyD = (V.ymax - V.ymin) / (ny - 1);
+  const segs = [];
+  for (let j = 0; j < ny - 1; j++) {
+    const y0 = V.ymin + j * dyD, y1 = y0 + dyD;
+    for (let i = 0; i < nx - 1; i++) {
+      const x0 = V.xmin + i * dxD, x1 = x0 + dxD;
+      // SW, SE, NE, NW
+      const v0 = g[j*nx+i], v1 = g[j*nx+i+1], v2 = g[(j+1)*nx+i+1], v3 = g[(j+1)*nx+i];
+      if (!isFinite(v0)||!isFinite(v1)||!isFinite(v2)||!isFinite(v3)) continue;
+      const idx = (v0>=thr?1:0)|(v1>=thr?2:0)|(v2>=thr?4:0)|(v3>=thr?8:0);
+      if (idx===0||idx===15) continue;
+      const P = [
+        [lerp(x0,x1,safeFrac(v0,v1,thr)), y0],  // S edge
+        [x1, lerp(y0,y1,safeFrac(v1,v2,thr))],  // E edge
+        [lerp(x1,x0,safeFrac(v2,v3,thr)), y1],  // N edge
+        [x0, lerp(y1,y0,safeFrac(v3,v0,thr))],  // W edge
+      ];
+      for (const [a,b] of MST[idx]) {
+        segs.push(P[a], P[b]);
+      }
+    }
+  }
+  return segs;
+}
+
+// ─── Draw contour segments ────────────────────────────────────────────────────
+function drawContours(grid, nx, ny, levels, color, lineW) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.globalAlpha = 0.7;
+  for (const thr of levels) {
+    const segs = march(grid, nx, ny, thr);
+    ctx.beginPath();
+    for (let k = 0; k < segs.length; k += 2) {
+      const [x0,y0] = segs[k], [x1,y1] = segs[k+1];
+      const [cx0,cy0] = d2c(x0,y0), [cx1,cy1] = d2c(x1,y1);
+      ctx.moveTo(cx0, cy0);
+      ctx.lineTo(cx1, cy1);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ─── Draw velocity vectors ────────────────────────────────────────────────────
+function drawVectors() {
+  const nx = 20, ny = 14;
+  const dxD = (V.xmax - V.xmin) / (nx - 1);
+  const dyD = (V.ymax - V.ymin) / (ny - 1);
+
+  // Find max magnitude for normalization
+  let maxMag = 1e-10;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const x = V.xmin + i*dxD, y = V.ymin + j*dyD;
+      const [u,w] = VEL(x,y);
+      const mag = Math.sqrt(u*u+w*w);
+      if (mag > maxMag) maxMag = mag;
+    }
+  }
+
+  const scale = Math.min(cv.width/nx, cv.height/ny) * 0.4 / maxMag;
+
+  ctx.strokeStyle = 'rgba(200,170,80,0.7)';
+  ctx.fillStyle = 'rgba(200,170,80,0.7)';
+  ctx.lineWidth = 1;
+
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const x = V.xmin + i*dxD, y = V.ymin + j*dyD;
+      const [u,w] = VEL(x,y);
+      const mag = Math.sqrt(u*u+w*w);
+      if (mag < 1e-10) continue;
+      const len = Math.min(mag * scale, Math.min(cv.width/nx, cv.height/ny) * 0.44);
+      const [cx,cy] = d2c(x,y);
+      const angle = Math.atan2(-w, u); // flip y for canvas
+      const ex = cx + Math.cos(angle)*len;
+      const ey = cy + Math.sin(angle)*len;
+      // Arrow body
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      // Arrowhead
+      const hs = Math.min(len*0.35, 7);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - Math.cos(angle-0.4)*hs, ey - Math.sin(angle-0.4)*hs);
+      ctx.lineTo(ex - Math.cos(angle+0.4)*hs, ey - Math.sin(angle+0.4)*hs);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+// ─── Draw grid ────────────────────────────────────────────────────────────────
+function drawGrid() {
+  ctx.strokeStyle = 'rgba(60,60,90,0.5)';
+  ctx.lineWidth = 0.5;
+  // vertical lines
+  for (let x = Math.ceil(V.xmin); x <= Math.floor(V.xmax); x++) {
+    const [cx] = d2c(x, 0);
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, cv.height); ctx.stroke();
+  }
+  // horizontal lines
+  for (let y = Math.ceil(V.ymin); y <= Math.floor(V.ymax); y++) {
+    const [,cy] = d2c(0, y);
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(cv.width, cy); ctx.stroke();
+  }
+  // axes
+  ctx.strokeStyle = 'rgba(100,100,140,0.7)';
+  ctx.lineWidth = 1;
+  const [ax] = d2c(0, 0); const [,ay] = d2c(0, 0);
+  ctx.beginPath(); ctx.moveTo(ax, 0); ctx.lineTo(ax, cv.height); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(cv.width, ay); ctx.stroke();
+}
+
+// ─── Draw element markers ─────────────────────────────────────────────────────
+function drawMarkers() {
+  for (const e of S.els) {
+    if (e.type === 'uniform') { drawUniformMarker(e); continue; }
+    const [cx,cy] = d2c(e.x, e.y);
+    const r = 9;
+    const isSelected = e.id === S.selId;
+
+    if (e.type === 'source') {
+      // Green circle with outward ticks
+      ctx.strokeStyle = isSelected ? '#aaffaa' : '#55cc55';
+      ctx.fillStyle = isSelected ? 'rgba(80,180,80,0.25)' : 'rgba(50,140,50,0.2)';
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2*Math.PI); ctx.fill(); ctx.stroke();
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a)*(r+1), cy + Math.sin(a)*(r+1));
+        ctx.lineTo(cx + Math.cos(a)*(r+5), cy + Math.sin(a)*(r+5));
+        ctx.stroke();
+      }
+    } else if (e.type === 'sink') {
+      // Red circle with inward ticks
+      ctx.strokeStyle = isSelected ? '#ffaaaa' : '#cc4444';
+      ctx.fillStyle = isSelected ? 'rgba(180,60,60,0.25)' : 'rgba(140,40,40,0.2)';
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2*Math.PI); ctx.fill(); ctx.stroke();
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a)*(r+5), cy + Math.sin(a)*(r+5));
+        ctx.lineTo(cx + Math.cos(a)*(r+1), cy + Math.sin(a)*(r+1));
+        ctx.stroke();
+      }
+      // X in center
+      ctx.beginPath();
+      ctx.moveTo(cx-3,cy-3); ctx.lineTo(cx+3,cy+3);
+      ctx.moveTo(cx+3,cy-3); ctx.lineTo(cx-3,cy+3);
+      ctx.stroke();
+    } else if (e.type === 'vortex') {
+      // Purple spiral
+      ctx.strokeStyle = isSelected ? '#ddaaff' : '#aa66cc';
+      ctx.fillStyle = isSelected ? 'rgba(140,80,180,0.25)' : 'rgba(100,50,140,0.2)';
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2*Math.PI); ctx.fill(); ctx.stroke();
+      // Spiral arc
+      ctx.beginPath();
+      for (let t = 0; t <= 2.5*Math.PI; t += 0.1) {
+        const sr = 2 + t * 1.5;
+        const sx = cx + Math.cos(t) * sr;
+        const sy = cy + Math.sin(t) * sr;
+        if (t === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        if (sr > r - 1) break;
+      }
+      ctx.stroke();
+    }
+
+    // Label
+    ctx.font = '10px Times New Roman, Times, serif';
+    ctx.fillStyle = isSelected ? '#ffffff' : '#aaaacc';
+    ctx.fillText(e.id, cx+r+3, cy-r-2);
+  }
+}
+
+function drawUniformMarker(e) {
+  const t = e.theta * Math.PI / 180;
+  const nx = 5, ny = 3;
+  const dxD = (V.xmax - V.xmin) / (nx + 1);
+  const dyD = (V.ymax - V.ymin) / (ny + 1);
+  const aw = cv.width / (V.xmax - V.xmin);
+  const len = Math.min(dxD, dyD) * 0.4 * aw;
+
+  ctx.strokeStyle = e.id === S.selId ? 'rgba(140,180,255,0.6)' : 'rgba(80,120,200,0.45)';
+  ctx.fillStyle = e.id === S.selId ? 'rgba(140,180,255,0.6)' : 'rgba(80,120,200,0.45)';
+  ctx.lineWidth = 1;
+
+  for (let j = 1; j <= ny; j++) {
+    for (let i = 1; i <= nx; i++) {
+      const x = V.xmin + i*dxD, y = V.ymin + j*dyD;
+      const [cx,cy] = d2c(x,y);
+      const angle = Math.atan2(-Math.sin(t), Math.cos(t)); // canvas y flip
+      const ex = cx + Math.cos(angle)*len;
+      const ey = cy + Math.sin(angle)*len;
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(ex,ey); ctx.stroke();
+      const hs = len*0.3;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex-Math.cos(angle-0.4)*hs, ey-Math.sin(angle-0.4)*hs);
+      ctx.lineTo(ex-Math.cos(angle+0.4)*hs, ey-Math.sin(angle+0.4)*hs);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // Compass indicator
+  const [ox,oy] = d2c(V.xmax-0.8, V.ymax-0.6);
+  const cr2 = 18;
+  ctx.strokeStyle = 'rgba(80,120,200,0.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(ox, oy, cr2, 0, 2*Math.PI); ctx.stroke();
+  ctx.strokeStyle = e.id === S.selId ? 'rgba(140,180,255,0.9)' : 'rgba(100,160,255,0.75)';
+  ctx.fillStyle = e.id === S.selId ? 'rgba(140,180,255,0.9)' : 'rgba(100,160,255,0.75)';
+  ctx.lineWidth = 2;
+  const ang2 = Math.atan2(-Math.sin(t), Math.cos(t));
+  const ex2 = ox + Math.cos(ang2)*cr2*0.85, ey2 = oy + Math.sin(ang2)*cr2*0.85;
+  ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(ex2,ey2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(ex2,ey2);
+  ctx.lineTo(ex2-Math.cos(ang2-0.5)*5, ey2-Math.sin(ang2-0.5)*5);
+  ctx.lineTo(ex2-Math.cos(ang2+0.5)*5, ey2-Math.sin(ang2+0.5)*5);
+  ctx.closePath(); ctx.fill();
+}
+
+// ─── Main render ──────────────────────────────────────────────────────────────
+function render() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // Background
+  ctx.fillStyle = '#080810';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  if (document.getElementById('chk-grid').checked) drawGrid();
+
+  if (S.els.length === 0) {
+    ctx.fillStyle = '#2a2a3a';
+    ctx.font = '14px Times New Roman, Times, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Add flow elements from the sidebar to begin', cv.width/2, cv.height/2);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  if (S.dirty) {
+    computeGrids();
+    S.dirty = false;
+  }
+
+  if (document.getElementById('chk-stream').checked) {
+    const levels = contourLevels(psiGrid, 38);
+    drawContours(psiGrid, GNX, GNY, levels, 'rgba(55,160,220,0.7)', 1);
+  }
+
+  if (document.getElementById('chk-equip').checked) {
+    const levels = contourLevels(phiGrid, 28);
+    drawContours(phiGrid, GNX, GNY, levels, 'rgba(220,140,55,0.65)', 0.8);
+  }
+
+  if (document.getElementById('chk-vel').checked) {
+    drawVectors();
+  }
+
+  drawMarkers();
+
+  // Update legend visibility
+  const anyVisible = document.getElementById('chk-stream').checked ||
+    document.getElementById('chk-equip').checked;
+  document.getElementById('legend').style.display = S.els.length && anyVisible ? 'block' : 'none';
+
+  S.dirty = false;
+}
+
+// ─── UI: Mode management ──────────────────────────────────────────────────────
+function setMode(type) {
+  if (S.mode === type) {
+    S.mode = null;
+    document.querySelectorAll('.flow-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('add-hint').style.display = 'none';
+  } else {
+    S.mode = type;
+    document.querySelectorAll('.flow-btn').forEach(b => b.classList.remove('active'));
+    document.querySelector(`.flow-btn[data-type="${type}"]`).classList.add('active');
+    document.getElementById('add-hint').style.display = 'block';
+  }
+}
+
+function cancelMode() {
+  S.mode = null;
+  document.querySelectorAll('.flow-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('add-hint').style.display = 'none';
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelMode(); });
+
+// ─── UI: Element management ───────────────────────────────────────────────────
+function addElement(type, x, y) {
+  const defaults = {
+    uniform: { U: 1, theta: 0 },
+    source:  { q: 1 },
+    sink:    { q: 1 },
+    vortex:  { gamma: 2 }
+  };
+  const e = { type, x, y, id: S.nid++, ...defaults[type] };
+  S.els.push(e);
+  S.dirty = true;
+  renderSidebar();
+  updateEquations();
+  render();
+}
+
+function deleteElement(id) {
+  S.els = S.els.filter(e => e.id !== id);
+  if (S.selId === id) S.selId = null;
+  S.dirty = true;
+  renderSidebar();
+  updateEquations();
+  render();
+}
+
+function selectEl(id) {
+  S.selId = (S.selId === id) ? null : id;
+  renderSidebar();
+  render();
+}
+
+function updateEl(id, key, value) {
+  const e = S.els.find(e => e.id === id);
+  if (e) { e[key] = parseFloat(value) || 0; S.dirty = true; updateEquations(); render(); }
+}
+
+// ─── UI: Sidebar rendering ────────────────────────────────────────────────────
+const EL_COLORS = { uniform:'#88aadd', source:'#55cc55', sink:'#cc4444', vortex:'#aa66cc' };
+const EL_LABELS = { uniform:'Uniform Flow', source:'Source', sink:'Sink', vortex:'Vortex' };
+
+function renderSidebar() {
+  const list = document.getElementById('el-list');
+  if (!S.els.length) {
+    list.innerHTML = '<p class="no-els">No elements added yet.</p>';
+    return;
+  }
+  list.innerHTML = S.els.map(e => {
+    const sel = e.id === S.selId ? ' selected' : '';
+    let params = '';
+    if (e.type === 'uniform') {
+      params = `
+        <div class="param-row"><label>U</label>
+          <input type="number" value="${e.U}" step="0.1"
+            onchange="updateEl(${e.id},'U',this.value)">
+          <span class="unit">m/s</span></div>
+        <div class="param-row"><label>θ</label>
+          <input type="number" value="${e.theta}" step="5"
+            onchange="updateEl(${e.id},'theta',this.value)">
+          <span class="unit">deg</span></div>`;
+    } else if (e.type === 'source' || e.type === 'sink') {
+      params = `
+        <div class="param-row"><label>q</label>
+          <input type="number" value="${e.q}" step="0.5" min="0.01"
+            onchange="updateEl(${e.id},'q',this.value)">
+          <span class="unit">m²/s</span></div>
+        <div class="param-row"><label>x</label>
+          <input type="number" value="${e.x.toFixed(2)}" step="0.1"
+            onchange="updateEl(${e.id},'x',this.value)">
+          <span class="unit">m</span></div>
+        <div class="param-row"><label>y</label>
+          <input type="number" value="${e.y.toFixed(2)}" step="0.1"
+            onchange="updateEl(${e.id},'y',this.value)">
+          <span class="unit">m</span></div>`;
+    } else if (e.type === 'vortex') {
+      params = `
+        <div class="param-row"><label>Γ</label>
+          <input type="number" value="${e.gamma}" step="0.5"
+            onchange="updateEl(${e.id},'gamma',this.value)">
+          <span class="unit">m²/s</span></div>
+        <div class="param-row"><label>x</label>
+          <input type="number" value="${e.x.toFixed(2)}" step="0.1"
+            onchange="updateEl(${e.id},'x',this.value)">
+          <span class="unit">m</span></div>
+        <div class="param-row"><label>y</label>
+          <input type="number" value="${e.y.toFixed(2)}" step="0.1"
+            onchange="updateEl(${e.id},'y',this.value)">
+          <span class="unit">m</span></div>`;
+    }
+    return `<div class="el-card${sel}" onclick="selectEl(${e.id})">
+      <div class="el-header">
+        <div class="el-dot" style="background:${EL_COLORS[e.type]}"></div>
+        <span class="el-name">#${e.id} ${EL_LABELS[e.type]}</span>
+        <button class="el-del" onclick="event.stopPropagation();deleteElement(${e.id})" title="Remove">✕</button>
+      </div>
+      ${params}
+    </div>`;
+  }).join('');
+}
+
+// ─── Equations ────────────────────────────────────────────────────────────────
+function fmtNum(v, digits=3) {
+  const s = Math.abs(v).toPrecision(digits);
+  return parseFloat(s).toString(); // remove trailing zeros
+}
+
+function joinTerms(arr) {
+  if (!arr.length) return '0';
+  let h = '';
+  for (let i = 0; i < arr.length; i++) {
+    let t = arr[i].trimStart();
+    const neg = t.startsWith('&minus;');
+    if (neg) t = t.slice(7).trimStart();
+    if (i === 0) {
+      h += (neg ? '&minus;' : '') + t;
+    } else {
+      h += `<br><span class="eqi">&nbsp;${neg ? '&minus;' : '+'}&thinsp;</span>${t}`;
+    }
+  }
+  return h;
+}
+
+function updateEquations() {
+  const psiTerms = [], phiTerms = [];
+
+  for (const e of S.els) {
+    if (e.type === 'uniform') {
+      const U = fmtNum(e.U), th = fmtNum(e.theta, 4);
+      const cosT = fmtNum(Math.cos(e.theta*Math.PI/180)), sinT = fmtNum(Math.sin(e.theta*Math.PI/180));
+      if (e.theta === 0) {
+        psiTerms.push(`${U}<i>y</i>`);
+        phiTerms.push(`${U}<i>x</i>`);
+      } else {
+        psiTerms.push(`${U}(<i>y</i>cos${th}° &minus; <i>x</i>sin${th}°)`);
+        phiTerms.push(`${U}(<i>x</i>cos${th}° + <i>y</i>sin${th}°)`);
+      }
+      continue;
+    }
+    const xs = e.x >= 0 ? `+${fmtNum(e.x)}` : `&minus;${fmtNum(Math.abs(e.x))}`;
+    const ys = e.y >= 0 ? `+${fmtNum(e.y)}` : `&minus;${fmtNum(Math.abs(e.y))}`;
+    const rStr = `(<i>x</i>${xs})²+(<i>y</i>${ys})²`;
+    const aStr = `(<i>y</i>${ys}, <i>x</i>${xs})`;
+
+    if (e.type === 'source') {
+      const q = fmtNum(e.q);
+      psiTerms.push(`<sup>${q}</sup>/<sub>2π</sub> arctan${aStr}`);
+      phiTerms.push(`<sup>${q}</sup>/<sub>4π</sub> ln[${rStr}]`);
+    } else if (e.type === 'sink') {
+      const q = fmtNum(e.q);
+      psiTerms.push(`&minus;<sup>${q}</sup>/<sub>2π</sub> arctan${aStr}`);
+      phiTerms.push(`&minus;<sup>${q}</sup>/<sub>4π</sub> ln[${rStr}]`);
+    } else if (e.type === 'vortex') {
+      const G = fmtNum(Math.abs(e.gamma));
+      const sign = e.gamma >= 0 ? '' : '&minus;';
+      psiTerms.push(`${sign}&minus;<sup>${G}</sup>/<sub>4π</sub> ln[${rStr}]`);
+      phiTerms.push(`${sign}<sup>${G}</sup>/<sub>2π</sub> arctan${aStr}`);
+    }
+  }
+
+  const psiEl = document.getElementById('eq-psi');
+  const phiEl = document.getElementById('eq-phi');
+
+  if (!S.els.length) {
+    psiEl.innerHTML = '';
+    phiEl.innerHTML = '';
+    return;
+  }
+
+  psiEl.innerHTML = `<span class="eql">ψ</span> = ${joinTerms(psiTerms)}`;
+  phiEl.innerHTML = `<span class="eql">φ</span> = ${joinTerms(phiTerms)}`;
+}
+
+// ─── Canvas interaction ───────────────────────────────────────────────────────
+function hitTest(px, py, margin = 14) {
+  for (let i = S.els.length - 1; i >= 0; i--) {
+    const e = S.els[i];
+    if (e.type === 'uniform') continue;
+    const [cx,cy] = d2c(e.x, e.y);
+    const dist = Math.sqrt((px-cx)**2 + (py-cy)**2);
+    if (dist < margin) return e;
+  }
+  return null;
+}
+
+cv.addEventListener('mousedown', e => {
+  const rect = cv.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (cv.width / rect.width);
+  const py = (e.clientY - rect.top) * (cv.height / rect.height);
+  const [dx, dy] = c2d(px, py);
+
+  if (S.mode) {
+    addElement(S.mode, dx, dy);
+    if (e.shiftKey) {
+      // keep mode
+    } else {
+      cancelMode();
+    }
+    return;
+  }
+
+  const hit = hitTest(px, py);
+  if (hit) {
+    S.drag = { el: hit, ox: dx - hit.x, oy: dy - hit.y };
+    S.selId = hit.id;
+    renderSidebar();
+    render();
+  }
+});
+
+cv.addEventListener('mousemove', e => {
+  const rect = cv.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (cv.width / rect.width);
+  const py = (e.clientY - rect.top) * (cv.height / rect.height);
+  const [dx, dy] = c2d(px, py);
+
+  document.getElementById('cursor-info').textContent =
+    `x = ${dx.toFixed(3)},  y = ${dy.toFixed(3)}`;
+
+  if (S.drag) {
+    S.drag.el.x = dx - S.drag.ox;
+    S.drag.el.y = dy - S.drag.oy;
+    S.dirty = true;
+    renderSidebar();
+    updateEquations();
+    render();
+  } else {
+    const hit = hitTest(px, py);
+    cv.style.cursor = S.mode ? 'crosshair' : (hit ? 'grab' : 'default');
+  }
+});
+
+cv.addEventListener('mouseup', () => {
+  if (S.drag) {
+    S.drag = null;
+    cv.style.cursor = 'default';
+  }
+});
+
+cv.addEventListener('mouseleave', () => {
+  S.drag = null;
+  document.getElementById('cursor-info').textContent = '';
+});
+
+// ─── Checkbox change → re-render ──────────────────────────────────────────────
+['chk-stream','chk-equip','chk-vel','chk-grid'].forEach(id => {
+  document.getElementById(id).addEventListener('change', render);
+});
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+renderSidebar();
+updateEquations();
+render();
+</script>
+</body>
+</html>
